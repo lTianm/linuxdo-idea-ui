@@ -1771,6 +1771,10 @@
             border-color: var(--ld-theme-color, #e5573c);
             background: var(--ld-theme-bg-light, rgba(229, 87, 60, 0.1));
         }
+        /* The open picker must raise its whole card above adjacent cards. */
+        .ld-fav-panel-item.folder-menu-open {
+            z-index: 20;
+        }
         .ld-fav-panel-item-checkbox {
             flex: 0 0 18px !important;
             width: 18px !important;
@@ -3801,7 +3805,10 @@
                     const folderButton = folderOption.closest('.ld-fav-panel-item-folder');
                     const panelItem = folderOption.closest('.ld-fav-panel-item[data-id]');
                     const folder = getFolders()[Number(folderOption.dataset.folderIndex)];
-                    if (folderButton) folderButton.setAttribute('aria-expanded', 'false');
+                    if (folderButton) {
+                        folderButton.setAttribute('aria-expanded', 'false');
+                        folderButton.closest('.ld-fav-panel-item')?.classList.remove('folder-menu-open');
+                    }
                     if (panelItem && folder) moveSinglePanelFavorite(panelItem.dataset.id, folder);
                     return;
                 }
@@ -3809,8 +3816,12 @@
                 const folderButton = e.target.closest('.ld-fav-panel-item-folder');
                 if (folderButton) {
                     const isOpen = folderButton.getAttribute('aria-expanded') === 'true';
-                    content.querySelectorAll('.ld-fav-panel-item-folder[aria-expanded="true"]').forEach(button => button.setAttribute('aria-expanded', 'false'));
+                    content.querySelectorAll('.ld-fav-panel-item-folder[aria-expanded="true"]').forEach(button => {
+                        button.setAttribute('aria-expanded', 'false');
+                        button.closest('.ld-fav-panel-item')?.classList.remove('folder-menu-open');
+                    });
                     folderButton.setAttribute('aria-expanded', String(!isOpen));
+                    folderButton.closest('.ld-fav-panel-item')?.classList.toggle('folder-menu-open', !isOpen);
                     return;
                 }
 
