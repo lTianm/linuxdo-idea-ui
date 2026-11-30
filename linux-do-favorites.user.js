@@ -1899,11 +1899,56 @@
             border-radius: 4px;
         }
         .ld-fav-panel-item-folder {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            font: inherit;
             font-size: 12px;
             color: var(--ld-theme-color, #e5573c);
             background: var(--ld-theme-bg-light, rgba(229, 87, 60, 0.1));
             padding: 2px 8px;
+            border: 1px solid transparent;
             border-radius: 4px;
+            cursor: pointer;
+        }
+        .ld-fav-panel-item-folder:hover,
+        .ld-fav-panel-item-folder[aria-expanded="true"] {
+            border-color: var(--ld-theme-color, #e5573c);
+        }
+        .ld-fav-panel-item-folder-menu {
+            position: absolute;
+            left: 0;
+            top: calc(100% + 5px);
+            z-index: 8;
+            display: none;
+            min-width: 150px;
+            max-height: 240px;
+            overflow-y: auto;
+            padding: 5px;
+            border: 1px solid var(--primary-low, #ddd);
+            border-radius: 8px;
+            background: var(--secondary, #fff);
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+        }
+        .ld-fav-panel-item-folder[aria-expanded="true"] .ld-fav-panel-item-folder-menu {
+            display: block;
+        }
+        .ld-fav-panel-item-folder-option {
+            display: block;
+            width: 100%;
+            padding: 7px 9px;
+            border: 0;
+            border-radius: 5px;
+            background: transparent;
+            color: var(--primary, #333);
+            cursor: pointer;
+            text-align: left;
+            font-size: 13px;
+            white-space: nowrap;
+        }
+        .ld-fav-panel-item-folder-option:hover {
+            background: var(--ld-theme-bg-light, rgba(229, 87, 60, 0.1));
+            color: var(--ld-theme-color, #e5573c);
         }
         .ld-fav-panel-item-date {
             font-size: 12px;
@@ -3566,6 +3611,19 @@
         });
     }
 
+    // Move one favorite from its inline folder picker and refresh the current panel view.
+    function moveSinglePanelFavorite(id, folder) {
+        const favorites = getFavorites();
+        if (!favorites[id]) return;
+        favorites[id].folder = folder;
+        saveFavorites(favorites);
+        renderPanelSidebar(currentPanelFolder || '全部');
+        renderPanelContent(currentPanelFolder || '全部');
+        insertPostFavButtons();
+        insertBookmarkFavButtons();
+        showToast(`已将收藏移动到「${folder}」`);
+    }
+
     function moveSelectedPanelFavorites(folder) {
         const favorites = getFavorites();
         let moved = 0;
@@ -3674,7 +3732,10 @@
                 (contentPreviewMode === 'all' || isReplyPreview);
             const replyPreview = shouldShowPreview ? `<div class="ld-fav-panel-item-preview" title="${escapeHtml(item.replyPreview)}">${escapeHtml(item.replyPreview)}</div>` : '';
             const statusBadge = item.contentStatus === 'deleted' ? '<span class="ld-fav-panel-item-status">内容已删除</span>' : '';
-            fragments.push(`<div class="ld-fav-panel-item${selected ? ' selected' : ''}" aria-selected="${selected}" draggable="true" data-id="${item.id}"><input class="ld-fav-panel-item-checkbox" type="checkbox" aria-label="选择 ${escapeHtml(item.title)}" ${selected ? 'checked' : ''}><div class="ld-fav-panel-item-content"><a href="${item.url}" class="ld-fav-panel-item-title" ${item.isPost ? 'data-post-id="' + item.postId + '"' : ''}>${item.title}</a>${replyPreview}<div class="ld-fav-panel-item-meta">${statusBadge}<span class="ld-fav-panel-item-folder">${item.folder || '默认收藏'}</span><span class="ld-fav-panel-item-category">${item.category || '未分类'}</span>${item.tags && item.tags.length > 0 ? `<span class="ld-fav-panel-item-tags">${[...new Set(item.tags)].join(', ')}</span>` : ''}</div></div><span class="ld-fav-panel-item-date">${formatDate(item.addedAt)}</span></div>`);
+            const itemFolder = item.folder || '默认收藏';
+            const folderMenu = getFolders().map((folder, index) => `<button class="ld-fav-panel-item-folder-option" type="button" role="menuitem" data-folder-index="${index}">${escapeHtml(folder)}</button>`).join('');
+            // 单条收藏的文件夹标签也提供移动入口，复用左侧收藏夹顺序和名称。
+            fragments.push(`<div class="ld-fav-panel-item${selected ? ' selected' : ''}" aria-selected="${selected}" draggable="true" data-id="${item.id}"><input class="ld-fav-panel-item-checkbox" type="checkbox" aria-label="选择 ${escapeHtml(item.title)}" ${selected ? 'checked' : ''}><div class="ld-fav-panel-item-content"><a href="${item.url}" class="ld-fav-panel-item-title" ${item.isPost ? 'data-post-id="' + item.postId + '"' : ''}>${item.title}</a>${replyPreview}<div class="ld-fav-panel-item-meta">${statusBadge}<button class="ld-fav-panel-item-folder" type="button" aria-haspopup="menu" aria-expanded="false">${escapeHtml(itemFolder)}<span class="ld-fav-panel-item-folder-menu" role="menu">${folderMenu}</span></button><span class="ld-fav-panel-item-category">${item.category || '未分类'}</span>${item.tags && item.tags.length > 0 ? `<span class="ld-fav-panel-item-tags">${[...new Set(item.tags)].join(', ')}</span>` : ''}</div></div><span class="ld-fav-panel-item-date">${formatDate(item.addedAt)}</span></div>`);
         }
         const pageNumbers = [];
         for (let page = 1; page <= totalPages; page++) {
@@ -3735,6 +3796,24 @@
             });
 
             content.addEventListener('click', (e) => {
+                const folderOption = e.target.closest('.ld-fav-panel-item-folder-option[data-folder-index]');
+                if (folderOption) {
+                    const folderButton = folderOption.closest('.ld-fav-panel-item-folder');
+                    const panelItem = folderOption.closest('.ld-fav-panel-item[data-id]');
+                    const folder = getFolders()[Number(folderOption.dataset.folderIndex)];
+                    if (folderButton) folderButton.setAttribute('aria-expanded', 'false');
+                    if (panelItem && folder) moveSinglePanelFavorite(panelItem.dataset.id, folder);
+                    return;
+                }
+
+                const folderButton = e.target.closest('.ld-fav-panel-item-folder');
+                if (folderButton) {
+                    const isOpen = folderButton.getAttribute('aria-expanded') === 'true';
+                    content.querySelectorAll('.ld-fav-panel-item-folder[aria-expanded="true"]').forEach(button => button.setAttribute('aria-expanded', 'false'));
+                    folderButton.setAttribute('aria-expanded', String(!isOpen));
+                    return;
+                }
+
                 const bulkFolder = e.target.closest('.ld-fav-panel-bulk-folder[data-bulk-folder-index]');
                 if (bulkFolder) {
                     const folder = getFolders()[Number(bulkFolder.dataset.bulkFolderIndex)];
