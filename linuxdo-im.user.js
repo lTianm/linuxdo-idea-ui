@@ -13462,10 +13462,13 @@ ${data.raw}
     state$2.loading = true;
     try {
       const { rows: incoming, moreUrl } = await fetchNotifRows(filter);
-      const prev = force && cached ? cached.rows : [];
-      const seen = new Set(prev.map((r) => r.id).filter(Boolean));
+      // 强制刷新时把服务端最新页放在前面，同时保留此前下拉加载的旧页。
+      // 这样新通知不会被旧缓存顶到列表后部，也不会因刷新丢掉已加载的历史行。
+      const rowKey = (r) => (r == null ? void 0 : r.id) != null ? `id:${r.id}` : `href:${(r == null ? void 0 : r.href) || ""}`;
+      const seen = new Set(incoming.map(rowKey));
+      const prev = force && cached ? cached.rows.filter((r) => !seen.has(rowKey(r))) : [];
       state$2.byFilter.set(filter, {
-        rows: prev.concat(incoming.filter((r) => !r.id || !seen.has(r.id))),
+        rows: incoming.concat(prev),
         moreUrl,
         loadedAt: Date.now(),
         error: null
@@ -13481,6 +13484,10 @@ ${data.raw}
       const panel = document.querySelector(".im-list-panel");
       if (panel && panel.dataset.railKey === "notifications") renderNotifications(panel);
     }
+  }
+  // rail 点击后的显式刷新：绕过短 TTL，确保通知列展示当前服务端数据。
+  function refreshNotifications() {
+    return loadFilter(state$2.filter, { force: true });
   }
   function setNotifFilter(key) {
     if (!FILTERS.some((f) => f.key === key)) return;
@@ -13788,6 +13795,9 @@ ${data.raw}
   const scrollCache = /* @__PURE__ */ new Map();
   let activeKey = "chat";
   let lastKey = null;
+  // 路由页尚未建立中栏时，先记住用户要打开的源；回到可接管的页面后再消费。
+  let pendingKey = null;
+  let pendingRefresh = false;
   function registerSource(key, source) {
     sources.set(key, source);
   }
@@ -13798,24 +13808,43 @@ ${data.raw}
     return activeKey;
   }
   function resetRailToChat() {
+    // 通知入口可能先触发回首页。此时保留这次显式选择，避免 applyTheme 把它重置成消息列。
+    if (pendingKey) return;
     if (activeKey === "chat") return;
     setActiveRailKey("chat");
   }
   function setActiveRailKey(key, opts = {}) {
     const panel = document.querySelector(".im-list-panel");
     const force = !!opts.force && !!panel && panel.dataset.src !== "rail";
-    if (key === activeKey && !force || !sources.has(key)) return;
+    const refresh = !!opts.refresh;
+    const defer = !!opts.defer;
+    if (key === activeKey && !force && !refresh && !defer || !sources.has(key)) return;
+    if (defer || !panel) {
+      activeKey = key;
+      pendingKey = key;
+      pendingRefresh = pendingRefresh || refresh;
+      return;
+    }
     if (panel) {
       const body = panel.querySelector(".im-list-body");
       scrollCache.set(activeKey, (body == null ? void 0 : body.scrollTop) || 0);
     }
     activeKey = key;
     renderActiveSource();
+    if (refresh) {
+      const source = sources.get(activeKey);
+      if (source && source.refresh) source.refresh();
+    }
   }
   function renderActiveSource() {
     var _a2, _b2, _c, _d;
     const panel = document.querySelector(".im-list-panel");
     if (!panel) return;
+    const shouldRefresh = pendingKey === activeKey && pendingRefresh;
+    if (pendingKey === activeKey) {
+      pendingKey = null;
+      pendingRefresh = false;
+    }
     bindSourceControls(panel);
     panel.dataset.src = "rail";
     const switching = lastKey !== activeKey;
@@ -13834,6 +13863,10 @@ ${data.raw}
     if (switching) {
       const body = panel.querySelector(".im-list-body");
       if (body && scrollCache.has(activeKey)) body.scrollTop = scrollCache.get(activeKey);
+    }
+    if (shouldRefresh) {
+      const source = sources.get(activeKey);
+      if (source && source.refresh) source.refresh();
     }
   }
   function onListBodyScroll(body) {
@@ -13881,6 +13914,7 @@ ${data.raw}
     registerSource("chat", { render: renderChatSource });
     registerSource("notifications", {
       render: renderNotifications,
+      refresh: refreshNotifications,
       onHide: (panel) => ensureMarkRead(panel, false),
       onScroll: notificationsScroll
     });
@@ -14077,11 +14111,16 @@ ${data.raw}
         navigateInApp("/chat/channels");
         return;
       }
-      if (!document.querySelector(".im-list-panel")) {
+      // 非常规路由（原生 /chat* 页等）没有中栏面板：先记住源，再回首页让面板重建。
+      // 通知每次点击都强制拉取当前筛选，避免停留在 30 秒缓存里的旧内容。
+      const hasPanel = !!document.querySelector(".im-list-panel");
+      if (hasSource(key)) {
+        setActiveRailKey(key, { force: true, refresh: key === "notifications" });
+      }
+      if (!hasPanel) {
         navigateInApp("/");
         return;
       }
-      if (hasSource(key)) setActiveRailKey(key, { force: true });
     });
     if (SKIN_ID === "wecom") {
       const groups = document.createElement("div");
@@ -14251,9 +14290,12 @@ ${data.raw}
     return !nativeUserMenuForced() && hasSource("notifications");
   }
   function openNotificationsColumn() {
-    setActiveRailKey("notifications");
     if (document.documentElement.classList.contains("im-topic-open")) {
+      // 路由切换会触发 resetRailToChat；defer 保留这次显式打开通知的意图。
+      setActiveRailKey("notifications", { defer: true, refresh: true });
       navigateInApp("/");
+    } else {
+      setActiveRailKey("notifications", { force: true, refresh: true });
     }
     return true;
   }
@@ -19566,6 +19608,8 @@ ${data.raw}
       if (!document.body) return;
       if (SKIN_ID === "dingtalk") ensureTitlebar();
       ensureRail();
+      // rail 在原生 /chat 等非常规路由也常驻；先注册源，通知点击才能在回首页后恢复目标列。
+      ensureRailSources();
       ensureStrip();
       ensureRailResizer();
       applyRailWidth(getRailWidth());
@@ -19588,7 +19632,6 @@ ${data.raw}
         return;
       }
       ensureListPanel();
-      ensureRailSources();
       if (routeChanged) resetRailToChat();
       if (!profile) renderActiveSource();
       bindHeaderUserMenuInterception();

@@ -2,7 +2,7 @@
 // 切换时仅替换 .im-list-panel 内容区（chips + body），滚动位置按 key 缓存。
 // chat = 现有会话列表（listState 不变）；notifications = 通知模块；其余 key 二期补充。
 import { renderListRows, loadMoreList, loadList } from "./list-panel.js";
-import { renderNotifications, onNotificationsChip, notificationsScroll, ensureMarkRead, syncNotifStrip } from "./notifications.js";
+import { renderNotifications, refreshNotifications, onNotificationsChip, notificationsScroll, ensureMarkRead, syncNotifStrip } from "./notifications.js";
 import { registerExtraSources } from "./topic-lists.js";
 import { navigateInApp, isTopicPath, listApiForPath } from "../bridge/router.js";
 import { listState } from "../state/list-state.js";
@@ -11,6 +11,9 @@ const sources = new Map();
 const scrollCache = new Map(); // railKey -> body scrollTop
 let activeKey = "chat";
 let lastKey = null;
+// 路由页尚未建立中栏时，先记住用户要打开的源；回到可接管的页面后再消费。
+let pendingKey = null;
+let pendingRefresh = false;
 
 export function registerSource(key, source) {
   sources.set(key, source);
@@ -28,6 +31,8 @@ export function activeRailKey() {
  *  通知列是临时覆盖：点通知进入后，任何路由跳转（头像回首页 / 顶部类别导航 /
  *  进话题）都不应让它继续占着中栏，否则怎么点都停在通知列（activeKey 卡死）。 */
 export function resetRailToChat() {
+  // 通知入口可能先触发回首页。此时保留这次显式选择，避免 applyTheme 把它重置成消息列。
+  if (pendingKey) return;
   if (activeKey === "chat") return;
   setActiveRailKey("chat");
 }
@@ -36,19 +41,33 @@ export function setActiveRailKey(key, opts = {}) {
   const panel = document.querySelector(".im-list-panel");
   // force：中栏被外部内容（如资料页）占用时，同 key 也强制回到 rail 源渲染
   const force = !!opts.force && !!panel && panel.dataset.src !== "rail";
-  if ((key === activeKey && !force) || !sources.has(key)) return;
+  const refresh = !!opts.refresh;
+  const defer = !!opts.defer;
+  if ((key === activeKey && !force && !refresh && !defer) || !sources.has(key)) return;
+  if (defer || !panel) {
+    activeKey = key;
+    pendingKey = key;
+    pendingRefresh = pendingRefresh || refresh;
+    return;
+  }
   if (panel) {
     const body = panel.querySelector(".im-list-body");
     scrollCache.set(activeKey, body?.scrollTop || 0);
   }
   activeKey = key;
   renderActiveSource();
+  if (refresh) sources.get(activeKey)?.refresh?.();
 }
 
 /** 按当前 railKey 渲染内容区；路由变化时重复调用安全（同 key 不触发 onHide） */
 export function renderActiveSource() {
   const panel = document.querySelector(".im-list-panel");
   if (!panel) return;
+  const shouldRefresh = pendingKey === activeKey && pendingRefresh;
+  if (pendingKey === activeKey) {
+    pendingKey = null;
+    pendingRefresh = false;
+  }
   bindSourceControls(panel);
   panel.dataset.src = "rail";
   const switching = lastKey !== activeKey;
@@ -69,6 +88,7 @@ export function renderActiveSource() {
     const body = panel.querySelector(".im-list-body");
     if (body && scrollCache.has(activeKey)) body.scrollTop = scrollCache.get(activeKey);
   }
+  if (shouldRefresh) sources.get(activeKey)?.refresh?.();
 }
 
 /** 中栏内容区滚动：按源分发（chat → 加载更多；notifications → 通知分页） */
@@ -129,6 +149,7 @@ export function ensureRailSources() {
   registerSource("chat", { render: renderChatSource });
   registerSource("notifications", {
     render: renderNotifications,
+    refresh: refreshNotifications,
     onHide: (panel) => ensureMarkRead(panel, false),
     onScroll: notificationsScroll
   });

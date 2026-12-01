@@ -256,6 +256,8 @@ export function run() {
 
     if (SKIN_ID === "dingtalk") ensureTitlebar();
     ensureRail();
+    // rail 在原生 /chat 等非常规路由也常驻；先注册源，通知点击才能在回首页后恢复目标列。
+    ensureRailSources();
     ensureStrip();
     ensureRailResizer();
     applyRailWidth(getRailWidth());
@@ -284,7 +286,6 @@ export function run() {
     }
 
     ensureListPanel();
-    ensureRailSources();
     // 路由真正变化时才重置回会话列表（通知列是临时覆盖，不应跨路由占住中栏）
     if (routeChanged) resetRailToChat();
     if (!profile) renderActiveSource();

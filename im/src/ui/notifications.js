@@ -344,10 +344,13 @@ async function loadFilter(filter, { force } = {}) {
   state.loading = true;
   try {
     const { rows: incoming, moreUrl } = await fetchNotifRows(filter);
-    const prev = force && cached ? cached.rows : [];
-    const seen = new Set(prev.map((r) => r.id).filter(Boolean));
+    // 强制刷新时把服务端最新页放在前面，同时保留此前下拉加载的旧页。
+    // 这样新通知不会被旧缓存顶到列表后部，也不会因刷新丢掉已加载的历史行。
+    const rowKey = (r) => r?.id != null ? `id:${r.id}` : `href:${r?.href || ""}`;
+    const seen = new Set(incoming.map(rowKey));
+    const prev = force && cached ? cached.rows.filter((r) => !seen.has(rowKey(r))) : [];
     state.byFilter.set(filter, {
-      rows: prev.concat(incoming.filter((r) => !r.id || !seen.has(r.id))),
+      rows: incoming.concat(prev),
       moreUrl,
       loadedAt: Date.now(),
       error: null
@@ -363,6 +366,11 @@ async function loadFilter(filter, { force } = {}) {
     const panel = document.querySelector(".im-list-panel");
     if (panel && panel.dataset.railKey === "notifications") renderNotifications(panel);
   }
+}
+
+/** rail 点击后的显式刷新：绕过短 TTL，确保通知列展示当前服务端数据。 */
+export function refreshNotifications() {
+  return loadFilter(state.filter, { force: true });
 }
 
 /** 切换通知筛选并确保通知列在前（窄条 / 顶部 chips 共用入口） */

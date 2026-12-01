@@ -227,12 +227,16 @@ export function ensureRailDingtalk() {
       navigateInApp("/chat/channels");
       return;
     }
-    // 非常规路由（原生 /chat* 页等）没有中栏面板：先回首页让面板重建，再切源
-    if (!document.querySelector(".im-list-panel")) {
+    // 非常规路由（原生 /chat* 页等）没有中栏面板：先记住源，再回首页让面板重建。
+    // 通知每次点击都强制拉取当前筛选，避免停留在 30 秒缓存里的旧内容。
+    const hasPanel = !!document.querySelector(".im-list-panel");
+    if (hasSource(key)) {
+      setActiveRailKey(key, { force: true, refresh: key === "notifications" });
+    }
+    if (!hasPanel) {
       navigateInApp("/");
       return;
     }
-    if (hasSource(key)) setActiveRailKey(key, { force: true });
   });
 
   // wecom：官方 5.x「分组」区（未读/@我/单聊/群聊/内部/外部/标记）
@@ -445,9 +449,12 @@ function interceptionAvailable() {
 }
 /** 打开 IM 通知详情列；看帖子时先回首页让中栏可见 */
 function openNotificationsColumn() {
-  setActiveRailKey("notifications");
   if (document.documentElement.classList.contains("im-topic-open")) {
+    // 路由切换会触发 resetRailToChat；defer 保留这次显式打开通知的意图。
+    setActiveRailKey("notifications", { defer: true, refresh: true });
     navigateInApp("/");
+  } else {
+    setActiveRailKey("notifications", { force: true, refresh: true });
   }
   return true;
 }
