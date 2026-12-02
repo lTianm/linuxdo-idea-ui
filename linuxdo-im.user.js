@@ -13817,9 +13817,8 @@ ${data.raw}
     const panel = document.querySelector(".im-list-panel");
     const force = !!opts.force && !!panel && panel.dataset.src !== "rail";
     const refresh = !!opts.refresh;
-    const defer = !!opts.defer;
-    if (key === activeKey && !force && !refresh && !defer || !sources.has(key)) return;
-    if (defer || !panel) {
+    if (key === activeKey && !force && !refresh || !sources.has(key)) return;
+    if (!panel) {
       activeKey = key;
       pendingKey = key;
       pendingRefresh = pendingRefresh || refresh;
@@ -14290,12 +14289,11 @@ ${data.raw}
     return !nativeUserMenuForced() && hasSource("notifications");
   }
   function openNotificationsColumn() {
-    if (document.documentElement.classList.contains("im-topic-open")) {
-      // 路由切换会触发 resetRailToChat；defer 保留这次显式打开通知的意图。
-      setActiveRailKey("notifications", { defer: true, refresh: true });
+    const hasPanel = !!document.querySelector(".im-list-panel");
+    setActiveRailKey("notifications", { force: true, refresh: true });
+    if (!hasPanel) {
+      // 原生 /chat 等页面没有中栏，先记住通知源，再回首页完成面板重建。
       navigateInApp("/");
-    } else {
-      setActiveRailKey("notifications", { force: true, refresh: true });
     }
     return true;
   }

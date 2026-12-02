@@ -42,9 +42,8 @@ export function setActiveRailKey(key, opts = {}) {
   // force：中栏被外部内容（如资料页）占用时，同 key 也强制回到 rail 源渲染
   const force = !!opts.force && !!panel && panel.dataset.src !== "rail";
   const refresh = !!opts.refresh;
-  const defer = !!opts.defer;
-  if ((key === activeKey && !force && !refresh && !defer) || !sources.has(key)) return;
-  if (defer || !panel) {
+  if ((key === activeKey && !force && !refresh) || !sources.has(key)) return;
+  if (!panel) {
     activeKey = key;
     pendingKey = key;
     pendingRefresh = pendingRefresh || refresh;

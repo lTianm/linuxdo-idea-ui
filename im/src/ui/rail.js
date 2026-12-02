@@ -447,14 +447,13 @@ function nativeUserMenuForced() {
 function interceptionAvailable() {
   return !nativeUserMenuForced() && hasSource("notifications");
 }
-/** 打开 IM 通知详情列；看帖子时先回首页让中栏可见 */
+/** 打开 IM 通知详情列；已有中栏时保留当前帖子路由与原列表上下文 */
 function openNotificationsColumn() {
-  if (document.documentElement.classList.contains("im-topic-open")) {
-    // 路由切换会触发 resetRailToChat；defer 保留这次显式打开通知的意图。
-    setActiveRailKey("notifications", { defer: true, refresh: true });
+  const hasPanel = !!document.querySelector(".im-list-panel");
+  setActiveRailKey("notifications", { force: true, refresh: true });
+  if (!hasPanel) {
+    // 原生 /chat 等页面没有中栏，先记住通知源，再回首页完成面板重建。
     navigateInApp("/");
-  } else {
-    setActiveRailKey("notifications", { force: true, refresh: true });
   }
   return true;
 }
